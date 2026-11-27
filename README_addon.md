@@ -161,8 +161,7 @@ probability distribution.
 Each source's initial packet weight uses its actual assigned count:
 
 $$
-P_{\nu,i}
-=
+P_{\nu,i} =
 \frac{L_{\nu,i}}
 {h\nu\,N_{\nu,i}\,\ell_{\mathrm{root}}^2},
 $$
@@ -177,8 +176,7 @@ where:
 The normalization obeys
 
 $$
-N_{\nu,i}P_{\nu,i}
-=
+N_{\nu,i}P_{\nu,i} =
 \frac{L_{\nu,i}}
 {h\nu\,\ell_{\mathrm{root}}^2}.
 $$
