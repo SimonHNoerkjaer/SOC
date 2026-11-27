@@ -206,11 +206,22 @@ __kernel void SimRAM_PB(const      int      SOURCE,    //  0 - PSPAC/BGPAC/CLPAC
          DIR.x     =  sin_theta*cos(phi) ;   
          DIR.y     =  sin_theta*sin(phi) ;
          DIR.z     =  cos_theta ;
-#if 0
-         level0    =  III % NO_PS ;       // level0 here the index of the point sources !!
-#else  // 2025-10-04 does this reduce atomic time when GLOBAL>>1 and NO_PS>>1?
-         level0    =  (III+id) % NO_PS ;
+// #if 0
+//          level0    =  III % NO_PS ;       // level0 here the index of the point sources !!
+// #else  // 2025-10-04 does this reduce atomic time when GLOBAL>>1 and NO_PS>>1?
+//          level0    =  (III+id) % NO_PS ;
+// #endif
+   //////
+   ////// Simon Hilding-Nørkjær, 2026-11-26​‌
+      // Point sources: weighted mode cycles through BATCH table entries;
+      // legacy mode cycles through all NO_PS sources equally.
+#if (PS_WEIGHTED)
+         level0    =  (int)PS[NO_PS + ((III+id)%BATCH)] ;
+#else
+         level0    =  (III+id)%NO_PS ;
 #endif
+   //////
+   //////
          PHOTONS   =  PS[level0] ;
          POS.x     =  PSPOS[level0].x ;   POS.y = PSPOS[level0].y ;   POS.z = PSPOS[level0].z ;
          // Host should already flag the external point sources so that this could be skipped?

@@ -114,6 +114,10 @@ For more detailed background and documentation, see
 | `prefix` | string | — | Specifies the prefix attached to the names of some output files. |
 | `psmethod` | int | — | Alternative schemes for the simulation of point sources when they are located outside the model volume; the default is to simulate photon packages isotropically; method 1 sends packages only in the 2π solid angle that contains the cloud (a small improvement in SNR); method 2 sends photon packages only towards visible cloud surface elements but the weighting between visible cloud sides is not quite optimal; method 5 sends photon packages towards a cone that is aligned with one of the coordinate axes and contains the cloud (less optimal if the point source position is far from the cloud centre when both are projected onto the plane perpendicular to the centre direction of the cone); currently `psmethod` 2 is still the recommended one, especially if the point sources is far outside the model volume. |
 | `pspackets` | int | — | Specifies the number of photon packages (per frequency and iteration) that are used to simulate emission from point sources. |
+( Added by Simon Hilding-Nørkjær, 2026-11-26
+  | `psbudget` | int | 0 | ASOC.py: total point-source packets per frequency, distributed by monochromatic luminosity. Rounded down to a multiple of GLOBAL. Each emitting source receives at least GLOBAL packets. Maximum requested value: 2147483647. |
+)
+
 | `pssavetau` | filename, float | — | File to save column density and optical depth towards point sources; float is the wavelength in µm. |
 | `radiusalign` | filename | — | Alignment radius data. |
 | `reference` | — | — | Turns on the use of a reference field (only for dust emission with multiple iterations, in practice not for stochastically heated grains). |
@@ -228,6 +232,9 @@ Radiation field can be produced by isotropic and non-isotropic background source
 **Anisotropic background** — Anisotropic background is specified using a Healpix-type binary file. At the moment the resolution of the background map is hardcoded to correspond to healpix maps with size NSIDE=64 (49152 pixels over the sky, each pixel ~55 arcmin in size) and in the RING order. The file simply lists the pixel values (4 byte floats) for 49152 pixels on the first frequency, followed by similar vectors for the remaining frequencies in the order of increasing frequency. The total size of the file is thus always NFREQ×49152×4 bytes.
 
 **Point sources** — For point sources one of course specifies luminosity (in cgs units, erg/s/Hz) instead of intensity. The file is a plain binary file with NFREQ 4 byte floats, one number per simulated frequency, in the order of increasing frequency. The frequency grid must again be identical to the one specified by the `optical` keyword.
+(Added by Simon Hilding-Nørkjær, 2026-11-26:
+**Point sources** — Source luminosities have units erg/s/Hz. Files may contain either NFREQ raw binary float32 luminosities or an ASCII table with NFREQ rows and two columns: frequency in Hz and luminosity. ASCII comments beginning with # are allowed. Frequencies must match the optical-data grid in the same order.
+)
 
 ## Output Files
 

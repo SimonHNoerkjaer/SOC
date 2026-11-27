@@ -41,7 +41,12 @@ H_CC20  =  7.372496678e-28
 
 SEED0   =  0.8150982470475214
 SEED1   =  0.1393378751427912
-MAXPS   =  4000   # maximum number of point sources
+# MAXPS   =  4000   # maximum number of point sources
+#####
+##### Added by Simon Hilding-Nørkjær, 2026
+MAXPS   =  16384   # maximum number of point sources (+10000 stars in SN50_9_13)
+#####
+#####
 
 DEGREE_TO_RADIAN =  0.0174532925199432958
 RADIAN_TO_DEGREE =  57.2957795130823208768
@@ -131,6 +136,11 @@ class User:
         self.OBS_THETA    = []       # direction of the observer, angle from +Z [deg]
         self.OBS_PHI      = []       # direction of the observed, agnle from +X [deg]
         self.PSPAC        = 0        # number of photon packages from EACH point source
+        #####
+        ##### Added by Simon Hilding-Nørkjær, 2026
+        self.PS_BUDGET    = 0        # total point-source packets per frequency
+        #####
+        #####
         self.PS_METHOD    = 0 
         self.BGPAC        = 0        # number of photon packages from background
         self.CLPAC        = 0        # number of photon packages from medium
@@ -387,6 +397,11 @@ class User:
             if (key.find('distance')==0):    self.DISTANCE        =  float(a)
             if (key.find('bgpac')==0):       self.BGPAC           =  int(float(a))
             if (key.find('pspac')==0):       self.PSPAC           =  int(float(a))
+            #####
+            ##### Added by Simon Hilding-Nørkjær, 2026
+            if key == 'psbudget':            self.PS_BUDGET      =  int(a)
+            #####
+            #####
             if (key.find('psmetho')==0):     self.PS_METHOD       =  int(a)
             if (key.find('cellpac')==0):     self.CLPAC           =  int(round(float(a)))
             if (key.find('roipac')==0):      self.ROIPAC          =  int(round(float(a)))
@@ -545,8 +560,23 @@ class User:
             print("*** WARNING:  CLPAC=0 and WITH_ALI=%d" % self.WITH_ALI)
             print("***           Cannot use ALI, we set WITH_ALI=0")
             self.WITH_ALI = 0
-        if (self.PSPAC<1):
+        # if (self.PSPAC<1):
+        #     self.NO_PS = 0  # no point sources
+        #####
+        ##### Added by Simon Hilding-Nørkjær, 2026
+        if self.PS_BUDGET < 0 or self.PS_BUDGET > np.iinfo(np.int32).max:
+            print("*** Error: psbudget must be between 0 and 2147483647")
+            ok = False
+        if self.PS_BUDGET > 0 and self.PSPAC > 0:
+            print("*** Error: specify either pspackets or psbudget, not both")
+            ok = False
+        if self.PS_BUDGET > 0 and self.NO_PS < 1:
+            print("*** Error: psbudget requires at least one pointsource")
+            ok = False
+        if self.PSPAC < 1 and self.PS_BUDGET < 1:
             self.NO_PS = 0  # no point sources
+        #####
+        #####  
         return ok
             
             
@@ -1104,27 +1134,57 @@ def read_background_intensity(USER):
 
 
 
+# def read_source_luminosities(USER):
+#     """
+#     Read source luminosities.
+#     Input:
+#         USER  =  User object with file names in USER.file_pointsource (if USER.PSPAC>0)
+#     Return:
+#         LPS   =  source luminosities LPS[source, USER.NFREQ] or [] if no point sources
+#     """
+#     print("read_source_luminosities: %d point sources" % USER.NO_PS)
+#     if (USER.NO_PS<1): return []  # no point sources
+#     LPS = zeros((USER.NO_PS, USER.NFREQ), float32)
+#     for i in range(USER.NO_PS):
+#         tmp = fromfile(USER.file_pointsource[i], float32, USER.NFREQ)
+#         if (len(tmp)!=USER.NFREQ):
+#             EXIT('Source %d: optical data for %d, intensity for %d frequencies ??' % 
+#             (i, USER.NFREQ, len(LPS)))
+#         LPS[i,:] = tmp * USER.PS_SCALING[i]
+#     return LPS
+
+#####
+##### Added by Simon Hilding-Nørkjær, 2026
 def read_source_luminosities(USER):
-    """
-    Read source luminosities.
-    Input:
-        USER  =  User object with file names in USER.file_pointsource (if USER.PSPAC>0)
-    Return:
-        LPS   =  source luminosities LPS[source, USER.NFREQ] or [] if no point sources
-    """
+    """Read raw float32 luminosities or ASCII [frequency_Hz, Lnu] tables."""
     print("read_source_luminosities: %d point sources" % USER.NO_PS)
-    if (USER.NO_PS<1): return []  # no point sources
-    LPS = zeros((USER.NO_PS, USER.NFREQ), float32)
+    if USER.NO_PS < 1:
+        return []
+    LPS = np.zeros((USER.NO_PS, USER.NFREQ), dtype=np.float32)
     for i in range(USER.NO_PS):
-        tmp = fromfile(USER.file_pointsource[i], float32, USER.NFREQ)
-        if (len(tmp)!=USER.NFREQ):
-            EXIT('Source %d: optical data for %d, intensity for %d frequencies ??' % 
-            (i, USER.NFREQ, len(LPS)))
-        LPS[i,:] = tmp * USER.PS_SCALING[i]
+        filename = USER.file_pointsource[i]
+        if os.path.getsize(filename) == 4 * USER.NFREQ:
+            tmp = np.fromfile(filename, dtype=np.float32)
+        else:
+            data = np.loadtxt(filename, dtype=np.float64, ndmin=2)
+            if data.shape != (USER.NFREQ, 2):
+                raise ValueError("Expected %d rows and 2 columns in %s" % (USER.NFREQ, filename))
+            if not np.allclose(data[:, 0], USER.FFREQ, rtol=1.0e-6, atol=0.0):
+                raise ValueError("Source frequency grid differs from dust grid: %s" % filename)
+            tmp = data[:, 1]
+        scale = float(USER.PS_SCALING[i])
+        if not np.isfinite(scale) or scale < 0.0:
+            raise ValueError("Invalid source scaling: %s" % filename)
+        tmp = np.asarray(tmp, dtype=np.float64)
+        if not np.all(np.isfinite(tmp)) or np.any(tmp < 0.0):
+            raise ValueError("Luminosities must be finite and nonnegative: %s" % filename)
+        tmp *= scale
+        if not np.all(np.isfinite(tmp)) or np.any(tmp > np.finfo(np.float32).max):
+            raise ValueError("Scaled luminosity exceeds float32 range: %s" % filename)
+        LPS[i, :] = tmp
     return LPS
-
-
-
+#####
+#####
 
 def set_observer_directions(USER, new_order=True):
     """

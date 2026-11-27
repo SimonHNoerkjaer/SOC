@@ -231,7 +231,16 @@ if (LOCAL==12):
     GLOBAL_0 = Fix(GLOBAL_0, 32*LOCAL)
 
     
-PSPAC = Fix(USER.PSPAC, LOCAL)                     # any number ... but multiple of LOCAL
+# PSPAC = Fix(USER.PSPAC, LOCAL)                     # any number ... but multiple of LOCAL
+#####
+##### Simon Hilding-Nørkjær, 2026-11-26​‌
+PS_WEIGHTED = USER.PS_BUDGET > 0
+PS_BATCH = USER.PS_BUDGET // GLOBAL_0 if PS_WEIGHTED else 0
+if PS_WEIGHTED and PS_BATCH < 1:
+    raise ValueError("psbudget must be at least GLOBAL=%d" % GLOBAL_0)
+PSPAC = GLOBAL_0 * PS_BATCH if PS_WEIGHTED else Fix(USER.PSPAC, LOCAL)
+#####​‌
+#####
 BGPAC = Fix(Fix(USER.BGPAC, USER.AREA), LOCAL)     # multiple of AREA and LOCAL
 DFPAC = 0
 
@@ -361,6 +370,12 @@ ARGS = '-D NX=%d -D NY=%d -D NZ=%d -D BINS=%d -D WITH_ALI=%d -D PS_METHOD=%d -D 
    USER.FFS, NODIR, USER.USE_EMWEIGHT, USER.SAVE_INTENSITY,  USER.NOABSORBED, USER.INTERPOLATE, 
    ADHOC, USER.kernel_defs, USER.HPBG_WEIGHTED, WITH_MSF, NDUST, USER.OPT_IS_HALF, USER.POL_RHO_WEIGHT,
    USER.MAP_INTERPOLATION, MIRROR, (USER.CR_HEATING>0), USER.CR_HEATING, NVIDIA)
+#####
+##### Simon Hilding-Nørkjær, 2026-11-26​‌
+ARGS += " -D PS_WEIGHTED=%d" % int(PS_WEIGHTED)
+#####​‌
+#####
+
 # print(ARGS)
 VARGS = ""
 # VARGS += " -cl-nv-cstd=CL1.1 -cl-nv-arch sm_20 -cl-single-precision-constant -cl-mad-enable"
@@ -461,7 +476,12 @@ for ID in range(DEVICES):
 
     # print("TABS allocated for CELLS")
     TABS_buf.append(   cl.Buffer(context[ID], mf.READ_WRITE, 4*CELLS) )               # max 8589934588 bytes
-    PS_buf.append(     cl.Buffer(context[ID], mf.READ_ONLY,  4*max([1,USER.NO_PS])))
+    # PS_buf.append(     cl.Buffer(context[ID], mf.READ_ONLY,  4*max([1,USER.NO_PS])))
+    #####
+    ##### Simon Hilding-Nørkjær, 2026-11-26
+    PS_buf.append(cl.Buffer(context[ID], mf.READ_ONLY, 4*max([1, USER.NO_PS + PS_BATCH])))
+    #####
+    #####
     PSPOS_buf.append(  cl.Buffer(context[ID], mf.READ_ONLY,  USER.PSPOS.nbytes))
     if (USER.WITH_ALI):
         XAB_buf.append(    cl.Buffer(context[ID], mf.READ_WRITE, 4*CELLS))            # max 8589934588 bytes
@@ -1054,20 +1074,38 @@ else:
         print("=== SIMULATE CONSTANT SOURCES II=%d" % II)
         if (USER.ITERATIONS<1): continue
         
+        # if (II==0):   # point sources
+        #     # 2017-12-25 -- each work item does BATCH packages, looping over the sources
+        #     # 2018-12-22 -- also working on external point sources (see METHOD_PS in kernel_SOC.c)
+        #     #   => BATCH is multiple of USER.NO_PS
+        #     GLOBAL   =  GLOBAL_0
+        #     if ((PSPAC<1)|(USER.NO_PS<1)): 
+        #         continue   # point sources not simulated
+        #     BATCH    =  int(max([1, PSPAC / GLOBAL]))  # each work item does this many per source
+        #     PSPAC    =  GLOBAL * BATCH                 # actual number of packages per source
+        #     WPS      =  1.0 / (PLANCK*PSPAC*((USER.GL*PARSEC)**2.0))
+        #     BATCH   *=  USER.NO_PS   # because each work item loops over ALL point sources
+        #     PSPAC   *=  USER.NO_PS   # total number of packages (including all sources)
+        #     PACKETS  =  PSPAC
+        #     if (VERBOSE): print("=== PS  GLOBAL %d x BATCH %d = %d" % (GLOBAL, BATCH, PSPAC))
+        #####
+        ##### Added by Simon Hilding-Nørkjær, 2026-11-26
         if (II==0):   # point sources
-            # 2017-12-25 -- each work item does BATCH packages, looping over the sources
-            # 2018-12-22 -- also working on external point sources (see METHOD_PS in kernel_SOC.c)
-            #   => BATCH is multiple of USER.NO_PS
-            GLOBAL   =  GLOBAL_0
-            if ((PSPAC<1)|(USER.NO_PS<1)): 
-                continue   # point sources not simulated
-            BATCH    =  int(max([1, PSPAC / GLOBAL]))  # each work item does this many per source
-            PSPAC    =  GLOBAL * BATCH                 # actual number of packages per source
-            WPS      =  1.0 / (PLANCK*PSPAC*((USER.GL*PARSEC)**2.0))
-            BATCH   *=  USER.NO_PS   # because each work item loops over ALL point sources
-            PSPAC   *=  USER.NO_PS   # total number of packages (including all sources)
-            PACKETS  =  PSPAC
+            GLOBAL = GLOBAL_0
+            if ((PSPAC<1)|(USER.NO_PS<1)):
+                continue    # point sources not simulated
+            if PS_WEIGHTED:
+                BATCH = PS_BATCH
+            else:
+                BATCH = int(max([1, PSPAC / GLOBAL]))
+                PSPAC = GLOBAL * BATCH
+                WPS = 1.0 / (PLANCK*PSPAC*((USER.GL*PARSEC)**2.0))
+                BATCH *= USER.NO_PS
+                PSPAC *= USER.NO_PS
+            PACKETS = PSPAC
             if (VERBOSE): print("=== PS  GLOBAL %d x BATCH %d = %d" % (GLOBAL, BATCH, PSPAC))
+        #####
+        #####
         elif (II==1): # background -- GLOBAL == surface area, BATCH>=1
             if (BGPAC<1): continue
             # We may not have many surface elements -> GLOBAL remains too small
@@ -1208,12 +1246,48 @@ else:
             kernel_zero(commands[ID],[GLOBAL,],[LOCAL,],1,TABS_buf[ID],XAB_buf[ID],INT_buf[ID],
                         INTX_buf[ID],INTY_buf[ID],INTZ_buf[ID])
             
-            if (II==0): # update point source luminosities for the current frequency
-                PS = LPS[:,IFREQ] * WPS/FREQ  # source photons per package
+            # if (II==0): # update point source luminosities for the current frequency
+            #     PS = LPS[:,IFREQ] * WPS/FREQ  # source photons per package
+            #     cl.enqueue_copy(commands[ID], PS_buf[ID], PS)
+            # else:
+            #     PS = [0.0,]
+
+            #####
+            ##### Added by Simon Hilding-Nørkjær, 2026
+            if (II==0): # point sources at the current frequency
+                if PS_WEIGHTED:
+                    PS_LUM = np.asarray(LPS[:, IFREQ], dtype=np.float64)
+                    PS_ACTIVE = np.flatnonzero(PS_LUM > 0.0)
+                    if PS_ACTIVE.size == 0:
+                        if VERBOSE: print(" -- no point-source emission", flush=True)
+                        continue
+                    if BATCH < PS_ACTIVE.size:
+                        raise ValueError("psbudget too small at frequency %d: need at least %d packets" % (IFREQ, GLOBAL * PS_ACTIVE.size))
+                    PS_REPEATS = np.zeros(USER.NO_PS, dtype=np.int64)
+                    PS_TARGET = (BATCH - PS_ACTIVE.size) * PS_LUM[PS_ACTIVE] / PS_LUM[PS_ACTIVE].sum()
+                    PS_EXTRA = np.floor(PS_TARGET).astype(np.int64)
+                    PS_REPEATS[PS_ACTIVE] = 1 + PS_EXTRA
+                    PS_LEFT = BATCH - int(PS_REPEATS.sum())
+                    if PS_LEFT > 0:
+                        PS_ORDER = np.argsort(-(PS_TARGET - PS_EXTRA), kind="mergesort")
+                        PS_REPEATS[PS_ACTIVE[PS_ORDER[:PS_LEFT]]] += 1
+                    if int(PS_REPEATS.sum()) != BATCH:
+                        raise RuntimeError("Point-source allocation did not preserve the budget")
+                    PS = np.zeros(USER.NO_PS + BATCH, dtype=np.float32)
+                    PS_COUNTS = GLOBAL * PS_REPEATS[PS_ACTIVE]
+                    PS[PS_ACTIVE] = PS_LUM[PS_ACTIVE] / (PLANCK * float(FREQ) * (USER.GL * PARSEC)**2.0 * PS_COUNTS)
+                    if not np.all(np.isfinite(PS[:USER.NO_PS])):
+                        raise ValueError("Point-source photon weight exceeds float32 range")
+                    PS[USER.NO_PS:] = np.repeat(np.arange(USER.NO_PS, dtype=np.int32), PS_REPEATS)
+                    PS_SEED = (int(abs(USER.SEED) * 2147483647) + IFREQ) % 4294967296
+                    np.random.RandomState(PS_SEED).shuffle(PS[USER.NO_PS:])
+                else:
+                    PS = LPS[:,IFREQ] * WPS/FREQ
                 cl.enqueue_copy(commands[ID], PS_buf[ID], PS)
             else:
                 PS = [0.0,]
-
+            #####
+            #####
                 
             BG                 =  0.0
             if (len(IBG)==NFREQ):  BG = IBG[IFREQ] * WBG/FREQ    # background photons per package
