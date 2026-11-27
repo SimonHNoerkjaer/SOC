@@ -52,35 +52,35 @@ This implementation applies to the radiation-field calculation in
 
 Let:
 
-- \(B\) be the requested `psbudget`;
-- \(G\) be the number of OpenCL work items, `GLOBAL`;
-- \(M\) be the number of source-table entries.
+- $B$ be the requested `psbudget`;
+- $G$ be the number of OpenCL work items, `GLOBAL`;
+- $M$ be the number of source-table entries.
 
 The code calculates
 
-\[
+$$
 M = \left\lfloor \frac{B}{G} \right\rfloor,
 \qquad
 B_{\mathrm{actual}} = GM.
-\]
+$$
 
 The actual budget is therefore rounded down to a multiple of `GLOBAL`.
 
-With the current default \(G=32768\), each source receives packets
+With the current default $G=32768$, each source receives packets
 in multiples of 32,768. This number is the work-item count, not the
 number of physical GPU cores.
 
 Every emitting source receives at least one table entry. Consequently,
 a feasible budget must satisfy
 
-\[
+$$
 B_{\mathrm{actual}} \geq G S_\nu,
-\]
+$$
 
-where \(S_\nu\) is the number of sources with positive luminosity at
-frequency \(\nu\).
+where $S_\nu$ is the number of sources with positive luminosity at
+frequency $\nu$.
 
-Examples with \(G=32768\):
+Examples with $G=32768$:
 
 | Emitting sources | Minimum total packets |
 |---:|---:|
@@ -92,37 +92,37 @@ changes, the packet allocation quantum changes with it.
 
 ## Allocation at each frequency
 
-For source \(i\), the loaded and scaled monochromatic luminosity is
-\(L_{\nu,i}\).
+For source $i$, the loaded and scaled monochromatic luminosity is
+$L_{\nu,i}$.
 
-Sources with \(L_{\nu,i}=0\) receive no table entries. For the remaining
+Sources with $L_{\nu,i}=0$ receive no table entries. For the remaining
 sources:
 
 1. Reserve one entry per emitting source.
-2. Distribute the remaining \(M-S_\nu\) entries proportionally to
-   \(L_{\nu,i}\).
+2. Distribute the remaining $M-S_\nu$ entries proportionally to
+   $L_{\nu,i}$.
 3. Round those additional allocations downward.
 4. Assign leftover entries to the largest fractional remainders.
 
 Before rounding, the additional allocation is
 
-\[
+$$
 x_i =
 (M-S_\nu)
 \frac{L_{\nu,i}}{\sum_j L_{\nu,j}}.
-\]
+$$
 
-The resulting integer repetition counts \(k_i\) satisfy
+The resulting integer repetition counts $k_i$ satisfy
 
-\[
+$$
 k_i \geq 1
 \quad\text{for emitting sources},\qquad
 \sum_i k_i=M.
-\]
+$$
 
 Ties in fractional remainders follow source order through a stable sort.
 
-The table contains source \(i\) exactly \(k_i\) times and is then
+The table contains source $i$ exactly $k_i$ times and is then
 shuffled reproducibly.
 
 If all sources have zero luminosity at a frequency, the stellar
@@ -139,19 +139,19 @@ a worker-dependent offset:
 level0 = (int)PS[NO_PS + ((III+id)%BATCH)];
 ```
 
-Here, `BATCH` equals the table length \(M\).
+Here, `BATCH` equals the table length $M$.
 
-Because each of the \(G\) workers visits every table entry, source
-\(i\) emits exactly
+Because each of the $G$ workers visits every table entry, source
+$i$ emits exactly
 
-\[
+$$
 N_{\nu,i}=Gk_i
-\]
+$$
 
 packets.
 
 A star with one entry receives one packet from every worker:
-\(G\) packets in total. Workers are not dedicated to individual stars.
+$G$ packets in total. Workers are not dedicated to individual stars.
 
 The counts are exact rather than random draws from a source-selection
 probability distribution.
@@ -160,28 +160,28 @@ probability distribution.
 
 Each source's initial packet weight uses its actual assigned count:
 
-\[
+$$
 P_{\nu,i}
 =
 \frac{L_{\nu,i}}
 {h\nu\,N_{\nu,i}\,\ell_{\mathrm{root}}^2},
-\]
+$$
 
 where:
 
-- \(h\) is Planck's constant;
-- \(\nu\) is the current frequency;
-- \(\ell_{\mathrm{root}}=\texttt{USER.GL}\times\texttt{PARSEC}\)
+- $h$ is Planck's constant;
+- $\nu$ is the current frequency;
+- $\ell_{\mathrm{root}}=\texttt{USER.GL}\times\texttt{PARSEC}$
   is the root-cell width in centimetres.
 
 The normalization obeys
 
-\[
+$$
 N_{\nu,i}P_{\nu,i}
 =
 \frac{L_{\nu,i}}
 {h\nu\,\ell_{\mathrm{root}}^2}.
-\]
+$$
 
 Thus, assigning more packets reduces their individual weights while
 preserving the represented source luminosity.
@@ -259,7 +259,7 @@ Column 1 contains frequency in Hz. Column 2 contains luminosity in
 erg/s/Hz. Commented headers beginning with `#` are supported.
 
 The frequency column must match the optical grid, using relative
-tolerance \(10^{-6}\) and zero absolute tolerance.
+tolerance $10^{-6}$ and zero absolute tolerance.
 
 The reader identifies the binary format by its exact size,
 `4 * NFREQ` bytes. Otherwise, it attempts to read an ASCII table.
@@ -275,16 +275,16 @@ The filename extension does not determine the format.
 The existing kernel interface uses signed 32-bit packet arguments.
 The new parser therefore accepts
 
-\[
+$$
 0 \leq \texttt{psbudget} \leq 2147483647.
-\]
+$$
 
-Zero disables the new mode. Exactly \(2^{31}=2147483648\) is not accepted.
+Zero disables the new mode. Exactly $2^{31}=2147483648$ is not accepted.
 
-For \(G=32768\), the largest usable actual total is 2,147,450,880.
+For $G=32768$, the largest usable actual total is 2,147,450,880.
 The convenient 2047 Mi setting is slightly below that maximum.
 
-Here, \(1\,\mathrm{Mi}=2^{20}\) packets.
+Here, $1\,\mathrm{Mi}=2^{20}$ packets.
 
 | Budget | `psbudget` value |
 |---|---:|
